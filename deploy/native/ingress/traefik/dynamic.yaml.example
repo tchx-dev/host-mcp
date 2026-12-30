@@ -1,0 +1,11 @@
+http:
+  routers:
+    host-mcp:
+      rule: 'Host(`host.example.com`) && (Path(`/mcp`) || Path(`/.well-known/oauth-protected-resource/mcp`))'
+      service: host-mcp
+  services:
+    host-mcp:
+      loadBalancer:
+        passHostHeader: false
+        servers:
+          - url: http://127.0.0.1:8080
