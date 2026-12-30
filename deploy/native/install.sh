@@ -49,6 +49,20 @@ marker=$state/restart-required
 if [[ -f $manifest ]]; then
   [[ $(head -n1 "$manifest") == "$profile" ]] || die "Uninstall before changing profile"
 fi
+# User services must survive logout and start at boot.
+ensure_linger(){
+  local user
+  user=$(id -un)
+  command -v loginctl >/dev/null || die "loginctl is required for user service persistence"
+  if [[ $(loginctl show-user "$user" -p Linger --value) == yes ]]; then return 0; fi
+  echo "Enabling systemd user lingering for $user"
+  if ! loginctl enable-linger "$user"; then
+    command -v sudo >/dev/null && sudo loginctl enable-linger "$user" ||
+      die "Enable lingering with: sudo loginctl enable-linger $user"
+  fi
+  [[ $(loginctl show-user "$user" -p Linger --value) == yes ]] ||
+    die "Lingering is not enabled; run: sudo loginctl enable-linger $user"
+}
 owned(){ [[ -f $manifest ]] && grep -Fxq -- "$1" "$manifest"; }
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 declare -a sources=() destinations=() modes=()
@@ -86,6 +100,7 @@ if [[ $mode == --update ]]; then
     dst=$units/host-mcp.service
     owned "$dst" && [[ -f $dst && ! -L $dst ]] || die "Missing managed unit"
     systemctl --user show-environment >/dev/null || die "User systemd unavailable"
+    ensure_linger
   fi
   put uninstall.sh "$share/uninstall.sh" 755
   put host-mcp "$bin/host-mcp" 755
@@ -230,6 +245,7 @@ if [[ $profile == ngrok ]]; then
   [[ -e $conf/ngrok.yaml ]] || put "$tmp/ngrok" "$conf/ngrok.yaml" 600
   unit ngrok "\"$share/bin/ngrok\" http --config \"$conf/ngrok.yaml\" --url=https://$domain http://$listen"
 fi
+ensure_linger
 apply
 if [[ -f $state/restart-required ]]; then systemctl --user daemon-reload; fi
 for svc in "${services[@]}"; do
@@ -247,4 +263,4 @@ if [[ $profile == traefik-cloudflared-docker ]]; then
   docker compose -p "$project" -f "$conf/docker-compose.yaml" up -d --wait
 fi
 rm -f "$state/restart-required"
-echo "Installed $profile. For boot persistence check loginctl show-user \"$(id -un)\" -p Linger."
+echo "Installed $profile. User lingering enabled."

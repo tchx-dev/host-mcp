@@ -42,9 +42,11 @@ Set the tunnel token in .env. For ngrok set the token and reserved domain.
 Traefik alone requires an existing HTTPS frontend. Match the OAuth resource
 to the public HTTPS URL. Direct tunnel and ngrok also forward /healthz.
 
-Use systemctl --user and journalctl --user -u host-mcp. Boot persistence
-requires lingering; loginctl enable-linger may require administrator approval.
-The installer does not enable it automatically.
+Use systemctl --user and journalctl --user -u host-mcp. Native service installation and --update ensure systemd user lingering is enabled
+for logout and boot persistence. The installer tries loginctl first and uses sudo
+if administrator approval is needed. If lingering cannot be enabled and verified,
+installation or update stops. The binary profile does not require lingering.
+Uninstall preserves lingering because other user services may depend on it.
 
 Uninstall using the installed copy at
 `~/.local/share/host-mcp/uninstall.sh` (or XDG_DATA_HOME). Use --purge
@@ -99,7 +101,7 @@ upstream Host. See [Ingress compatibility](ingress.md).
 The installer manages a dedicated Compose project derived from the
 configuration directory. It stores Compose and ingress settings there,
 starts the native service and runs Compose up. Container restart policies
-provide boot persistence when Docker starts; enable user lingering separately.
+provide boot persistence when Docker starts; the installer ensures user lingering.
 Use --update for Host MCP-only upgrades; rerun the full installer with the
 original profile to update the Compose template. Uninstall stops the
 managed Compose project; --purge removes managed credentials/configuration.

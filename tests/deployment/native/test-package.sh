@@ -48,6 +48,59 @@ exit 0
 MOCK
 export MOCK_LOG="$tmp/systemctl.log" MOCK_FAIL="$tmp/fail"
 export PATH="$tmp/mock:$PATH"
+export LINGER_STATE="$tmp/linger" LINGER_LOG="$tmp/linger.log" LINGER_MODE=direct
+printf 'yes\n' > "$LINGER_STATE"
+cat > "$tmp/mock/loginctl" <<'MOCK'
+#!/bin/bash
+printf '%s\n' "$*" >> "$LINGER_LOG"
+case "$1" in
+  show-user) cat "$LINGER_STATE";;
+  enable-linger)
+    [[ $LINGER_MODE == direct ]] || exit 1
+    printf 'yes\n' > "$LINGER_STATE";;
+  *) exit 1;;
+esac
+MOCK
+cat > "$tmp/mock/sudo" <<'MOCK'
+#!/bin/bash
+printf 'sudo %s\n' "$*" >> "$LINGER_LOG"
+[[ $LINGER_MODE == sudo ]] || exit 1
+printf 'yes\n' > "$LINGER_STATE"
+MOCK
+chmod +x "$tmp/mock/loginctl" "$tmp/mock/sudo"
+# Binary installs do not query or change lingering.
+rm -f "$XDG_CONFIG_HOME/host-mcp/config.env"
+cp env.example .env
+: > "$LINGER_LOG"
+./install.sh
+./uninstall.sh --purge
+test ! -s "$LINGER_LOG"
+# Service installs enable lingering, with sudo fallback and fail-closed behavior.
+sed -i 's/INSTALL_PROFILE=binary/INSTALL_PROFILE=standalone/' .env
+for mode in direct sudo denied; do
+  export LINGER_MODE=$mode
+  printf 'no\n' > "$LINGER_STATE"
+  : > "$LINGER_LOG"
+  if [[ $mode == denied ]]; then
+    if ./install.sh; then exit 1; fi
+    test ! -e "$XDG_STATE_HOME/host-mcp/installation.env"
+    test ! -e "$HOME/.local/bin/host-mcp"
+  else
+    ./install.sh
+    grep -Fxq yes "$LINGER_STATE"
+    if [[ $mode == sudo ]]; then grep -q '^sudo loginctl enable-linger ' "$LINGER_LOG"; fi
+    : > "$LINGER_LOG"
+    ./install.sh
+    if grep -q enable-linger "$LINGER_LOG"; then exit 1; fi
+    printf 'no\n' > "$LINGER_STATE"
+    ./install.sh --update
+    grep -Fxq yes "$LINGER_STATE"
+    ./uninstall.sh --purge
+    grep -Fxq yes "$LINGER_STATE"
+  fi
+done
+export LINGER_MODE=direct
+printf 'yes\n' > "$LINGER_STATE"
 for provider in traefik cloudflared ngrok; do
   printf '#!/bin/sh\nexit 0\n' > "ingress/$provider/$provider"
   chmod +x "ingress/$provider/$provider"
